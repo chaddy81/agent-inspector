@@ -160,13 +160,14 @@ impl SimpleBrowser {
             // List view - grouped by project and date
             let mut items = Vec::new();
             let mut current_date = String::new();
+            let mut session_indices = Vec::new(); // Track which items are actual sessions
             
             for (idx, session) in self.sessions.iter().enumerate() {
                 let date = chrono::DateTime::from_timestamp(session.started_at, 0)
                     .map(|dt| dt.format("%Y-%m-%d").to_string())
                     .unwrap_or_else(|| "unknown".to_string());
                 
-                // Add date header if new date
+                // Add date header if new date (not selectable)
                 if date != current_date {
                     current_date = date.clone();
                     items.push(ListItem::new(format!("\n📅 {}", date))
@@ -194,6 +195,9 @@ impl SimpleBrowser {
                     session.id
                 );
                 
+                // Track this as a selectable session
+                session_indices.push(items.len());
+                
                 let style = if Some(idx) == self.list_state.selected() {
                     Style::default().fg(Color::Black).bg(Color::Cyan)
                 } else {
@@ -210,7 +214,12 @@ impl SimpleBrowser {
                 .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
             
             let mut list_state = ListState::default();
-            list_state.select(self.list_state.selected());
+            // Map session index to item index (accounting for date headers)
+            if let Some(selected_idx) = self.list_state.selected() {
+                if selected_idx < session_indices.len() {
+                    list_state.select(Some(session_indices[selected_idx]));
+                }
+            }
             f.render_stateful_widget(list, chunks[1], &mut list_state);
         }
     }
