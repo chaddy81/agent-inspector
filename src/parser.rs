@@ -128,9 +128,15 @@ pub fn parse_session(path: &Path) -> Result<Session, ParseError> {
 }
 
 /// Scan a directory for session log files
+/// Prefers main session files over subagent logs
 pub fn scan_directory(path: &Path) -> Result<Vec<Session>, ParseError> {
     let mut sessions = Vec::new();
     let mut errors = Vec::new();
+    let mut seen_session_ids = std::collections::HashSet::new();
+
+    // First pass: collect all JSONL files, prioritizing main sessions
+    let mut main_sessions = Vec::new();
+    let mut subagent_sessions = Vec::new();
 
     for entry in WalkDir::new(path)
         .into_iter()
@@ -141,10 +147,47 @@ pub fn scan_directory(path: &Path) -> Result<Vec<Session>, ParseError> {
 
         // Look for JSONL files
         if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-            match parse_session(path) {
-                Ok(session) => sessions.push(session),
+            let path_str = path.to_string_lossy();
+            
+            // Check if this is a subagent log (contains /subagents/ in path)
+            if path_str.contains("/subagents/") {
+                subagent_sessions.push(path.to_path_buf());
+            } else {
+                main_sessions.push(path.to_path_buf());
+            }
+        }
+    }
+
+    // Parse main sessions first (these have full conversations)
+    for path in main_sessions {
+        match parse_session(&path) {
+            Ok(session) => {
+                // Only add if we haven't seen this session ID yet
+                if !seen_session_ids.contains(&session.id) {
+                    seen_session_ids.insert(session.id.clone());
+                    sessions.push(session);
+                }
+            }
+            Err(e) => {
+                eprintln!("Warning: Failed to parse main session {:?}: {}", path, e);
+                errors.push(e);
+            }
+        }
+    }
+
+    // Only parse subagent logs if we didn't find any main sessions
+    // (This handles edge cases where only subagent logs exist)
+    if sessions.is_empty() {
+        for path in subagent_sessions {
+            match parse_session(&path) {
+                Ok(session) => {
+                    if !seen_session_ids.contains(&session.id) {
+                        seen_session_ids.insert(session.id.clone());
+                        sessions.push(session);
+                    }
+                }
                 Err(e) => {
-                    eprintln!("Warning: Failed to parse {:?}: {}", path, e);
+                    eprintln!("Warning: Failed to parse subagent log {:?}: {}", path, e);
                     errors.push(e);
                 }
             }
