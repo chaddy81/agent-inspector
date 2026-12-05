@@ -76,7 +76,11 @@ impl SimpleBrowser {
                             }
                         }
                         KeyCode::Down | KeyCode::Char('j') => {
-                            if !self.showing_report && !self.sessions.is_empty() {
+                            if self.showing_report {
+                                // Scroll down in report
+                                let current = self.list_state.selected().unwrap_or(0);
+                                self.list_state.select(Some(current + 1));
+                            } else if !self.sessions.is_empty() {
                                 let i = match self.list_state.selected() {
                                     Some(i) => {
                                         if i >= self.sessions.len() - 1 {
@@ -91,7 +95,13 @@ impl SimpleBrowser {
                             }
                         }
                         KeyCode::Up | KeyCode::Char('k') => {
-                            if !self.showing_report && !self.sessions.is_empty() {
+                            if self.showing_report {
+                                // Scroll up in report
+                                let current = self.list_state.selected().unwrap_or(0);
+                                if current > 0 {
+                                    self.list_state.select(Some(current - 1));
+                                }
+                            } else if !self.sessions.is_empty() {
                                 let i = match self.list_state.selected() {
                                     Some(i) => {
                                         if i == 0 {
@@ -146,12 +156,25 @@ impl SimpleBrowser {
         f.render_widget(header, chunks[0]);
         
         if self.showing_report {
-            // Report view
+            // Report view - make it scrollable
             if let Some(session) = &self.selected_session {
                 let report = self.generate_report(session);
                 
-                let detail = Paragraph::new(report)
-                    .block(Block::default().borders(Borders::ALL))
+                // Split report into lines for scrolling
+                let lines: Vec<&str> = report.lines().collect();
+                let scroll_offset = self.list_state.selected().unwrap_or(0);
+                
+                let visible_lines: Vec<Line> = lines
+                    .iter()
+                    .skip(scroll_offset)
+                    .take(f.size().height as usize - 4) // Leave room for borders
+                    .map(|line| Line::from(*line))
+                    .collect();
+                
+                let detail = Paragraph::new(visible_lines)
+                    .block(Block::default()
+                        .title(format!("Session Report (↑/↓ to scroll, Esc to go back, q to quit)"))
+                        .borders(Borders::ALL))
                     .wrap(ratatui::widgets::Wrap { trim: true });
                 
                 f.render_widget(detail, chunks[1]);
@@ -468,15 +491,27 @@ impl SimpleBrowser {
                     report.push_str(&format!("**Tool:** `{}`\n\n", tool_name));
                 }
                 
-                // Show content with better formatting
+                // Show content with better formatting - filter out XML tags
                 let content = &message.content;
-                if content.len() > 1000 {
+                
+                // Remove XML-like tags for cleaner display
+                let clean_content = content
+                    .lines()
+                    .filter(|line| {
+                        let trimmed = line.trim();
+                        // Skip lines that are just XML tags or system reminders
+                        !(trimmed.starts_with('<') && trimmed.ends_with('>'))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                
+                if clean_content.len() > 1000 {
                     // Show first 500 chars, then indicate there's more
-                    let preview: String = content.chars().take(500).collect();
+                    let preview: String = clean_content.chars().take(500).collect();
                     report.push_str(&format!("```\n{}\n...\n```\n", preview));
-                    report.push_str(&format!("*[Content truncated - {} characters total]*\n\n", content.len()));
-                } else if !content.is_empty() {
-                    report.push_str(&format!("```\n{}\n```\n\n", content));
+                    report.push_str(&format!("*[Content truncated - {} characters total]*\n\n", clean_content.len()));
+                } else if !clean_content.trim().is_empty() {
+                    report.push_str(&format!("```\n{}\n```\n\n", clean_content));
                 } else {
                     report.push_str("*[No content]*\n\n");
                 }
