@@ -13,6 +13,8 @@ mod export;
 mod batch;
 mod license;
 mod tui;
+mod simple_browser;
+
 use storage::Storage;
 #[derive(Parser)]
 #[command(name = "agent-inspector")]
@@ -32,6 +34,8 @@ enum Commands {
     },
     /// List all stored sessions
     List,
+    /// Interactive session inspector
+    Inspect,
     /// Interactive session browser (TUI)
     Browse,
     /// Search across session messages
@@ -169,6 +173,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     session.message_count
                 );
             }
+        }
+        Commands::Inspect => {
+            let sessions = storage.list_sessions()?;
+            
+            if sessions.is_empty() {
+                println!("No sessions found. Run 'agent-inspector scan <path>' first.");
+                return Ok(());
+            }
+            
+            // Sort by date (most recent first)
+            let mut sorted_sessions = sessions;
+            sorted_sessions.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            
+            let mut browser = simple_browser::SimpleBrowser::new(sorted_sessions);
+            browser.run(&storage)?;
         }
         Commands::Browse => {
             let sessions = storage.list_sessions()?;
