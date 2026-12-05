@@ -227,56 +227,165 @@ impl SimpleBrowser {
     fn generate_report(&self, session: &crate::models::Session) -> String {
         let mut report = String::new();
         
-        report.push_str(&format!("SESSION REPORT\n"));
-        report.push_str(&format!("{}\n\n", "=".repeat(60)));
+        // Header
+        report.push_str("╔═══════════════════════════════════════════════════════════════════╗\n");
+        report.push_str("║                        SESSION INSPECTOR REPORT                   ║\n");
+        report.push_str("╚═══════════════════════════════════════════════════════════════════╝\n\n");
         
-        report.push_str(&format!("ID:        {}\n", session.id));
-        report.push_str(&format!("Type:      {}\n", session.agent_type));
-        report.push_str(&format!("Source:    {}\n", session.source));
+        // Session metadata section
+        report.push_str("## Session Details\n\n");
+        report.push_str(&format!("- **ID:** `{}`\n", session.id));
+        report.push_str(&format!("- **Type:** {}\n", session.agent_type));
+        report.push_str(&format!("- **Source:** `{}`\n", session.source));
         
         if let Some(start) = chrono::DateTime::from_timestamp(session.started_at, 0) {
-            report.push_str(&format!("Started:   {}\n", start.format("%Y-%m-%d %H:%M:%S UTC")));
+            report.push_str(&format!("- **Started:** {}\n", start.format("%B %d, %Y at %I:%M %p UTC")));
         }
         
         if let Some(end) = chrono::DateTime::from_timestamp(session.ended_at, 0) {
-            report.push_str(&format!("Ended:     {}\n", end.format("%Y-%m-%d %H:%M:%S UTC")));
+            report.push_str(&format!("- **Ended:** {}\n", end.format("%B %d, %Y at %I:%M %p UTC")));
         }
         
         let duration = session.ended_at - session.started_at;
         let minutes = duration / 60;
         let seconds = duration % 60;
-        report.push_str(&format!("Duration:  {}m {}s\n", minutes, seconds));
-        report.push_str(&format!("Messages:  {}\n\n", session.message_count));
+        report.push_str(&format!("- **Duration:** {} minutes {} seconds\n", minutes, seconds));
+        report.push_str(&format!("- **Messages:** {}\n", session.message_count));
         
+        // Analyze the session content
         let tool_calls = session.messages.iter()
             .filter(|m| m.role == crate::models::MessageRole::ToolCall)
             .count();
-        report.push_str(&format!("Tool Calls: {}\n\n", tool_calls));
         
-        report.push_str("CONVERSATION\n");
-        report.push_str(&format!("{}\n\n", "-".repeat(60)));
+        let user_messages = session.messages.iter()
+            .filter(|m| m.role == crate::models::MessageRole::User)
+            .count();
         
+        let assistant_messages = session.messages.iter()
+            .filter(|m| m.role == crate::models::MessageRole::Assistant)
+            .count();
+        
+        report.push_str(&format!("- **Tool Calls:** {}\n", tool_calls));
+        report.push_str(&format!("- **User Messages:** {}\n", user_messages));
+        report.push_str(&format!("- **Assistant Messages:** {}\n\n", assistant_messages));
+        
+        // Extract key information from messages
+        report.push_str("## What This Session Was About\n\n");
+        
+        // Try to extract project/file references
+        let mut files_mentioned = Vec::new();
+        let mut projects_mentioned = Vec::new();
+        
+        for message in &session.messages {
+            let content = &message.content;
+            
+            // Look for file paths
+            for word in content.split_whitespace() {
+                if word.contains('/') && (word.contains('.') || word.len() > 10) {
+                    if !files_mentioned.contains(&word.to_string()) {
+                        files_mentioned.push(word.to_string());
+                    }
+                }
+            }
+            
+            // Look for project references
+            if content.contains("gantry") && !projects_mentioned.contains(&"gantry".to_string()) {
+                projects_mentioned.push("gantry".to_string());
+            }
+            if content.contains("vezu") && !projects_mentioned.contains(&"vezu-saas".to_string()) {
+                projects_mentioned.push("vezu-saas".to_string());
+            }
+            if content.contains("soc2") && !projects_mentioned.contains(&"soc2-framework".to_string()) {
+                projects_mentioned.push("soc2-framework".to_string());
+            }
+        }
+        
+        if !projects_mentioned.is_empty() {
+            report.push_str("**Projects involved:**\n");
+            for project in &projects_mentioned {
+                report.push_str(&format!("- {}\n", project));
+            }
+            report.push_str("\n");
+        }
+        
+        if !files_mentioned.is_empty() {
+            report.push_str("**Files referenced:**\n");
+            for file in files_mentioned.iter().take(10) {
+                report.push_str(&format!("- `{}`\n", file));
+            }
+            if files_mentioned.len() > 10 {
+                report.push_str(&format!("... and {} more files\n", files_mentioned.len() - 10));
+            }
+            report.push_str("\n");
+        }
+        
+        // Tool usage summary
+        if tool_calls > 0 {
+            report.push_str("## Tools Used\n\n");
+            let mut tool_counts = std::collections::HashMap::new();
+            
+            for message in &session.messages {
+                if let Some(tool_name) = &message.tool_name {
+                    *tool_counts.entry(tool_name.clone()).or_insert(0) += 1;
+                }
+            }
+            
+            let mut tools: Vec<_> = tool_counts.into_iter().collect();
+            tools.sort_by(|a, b| b.1.cmp(&a.1));
+            
+            for (tool, count) in tools.iter().take(10) {
+                report.push_str(&format!("- **{}**: {} calls\n", tool, count));
+            }
+            report.push_str("\n");
+        }
+        
+        // Timeline section
+        report.push_str("## Conversation Timeline\n\n");
+        
+        let mut message_num = 1;
         for message in &session.messages {
             if let Some(timestamp) = chrono::DateTime::from_timestamp(message.timestamp, 0) {
                 let time_str = timestamp.format("%H:%M:%S").to_string();
                 
-                report.push_str(&format!("[{}] [{}]\n", time_str, message.role.as_str()));
-                
-                if let Some(tool_name) = &message.tool_name {
-                    report.push_str(&format!("  Tool: {}\n", tool_name));
-                }
-                
-                // Show first 500 chars of content
-                let preview = if message.content.len() > 500 {
-                    format!("{}...", &message.content.chars().take(500).collect::<String>())
-                } else {
-                    message.content.clone()
+                // Message header with role indicator
+                let role_icon = match message.role {
+                    crate::models::MessageRole::User => "👤",
+                    crate::models::MessageRole::Assistant => "🤖",
+                    crate::models::MessageRole::ToolCall => "🔧",
+                    crate::models::MessageRole::ToolResult => "📋",
+                    crate::models::MessageRole::System => "⚙️",
                 };
                 
-                report.push_str(&format!("  {}\n\n", preview));
+                report.push_str(&format!("### [{}] {} {}\n\n", 
+                    time_str, 
+                    role_icon,
+                    message.role.as_str()
+                ));
+                
+                if let Some(tool_name) = &message.tool_name {
+                    report.push_str(&format!("**Tool:** `{}`\n\n", tool_name));
+                }
+                
+                // Show content with better formatting
+                let content = &message.content;
+                if content.len() > 1000 {
+                    // Show first 500 chars, then indicate there's more
+                    let preview: String = content.chars().take(500).collect();
+                    report.push_str(&format!("```\n{}\n...\n```\n", preview));
+                    report.push_str(&format!("*[Content truncated - {} characters total]*\n\n", content.len()));
+                } else if !content.is_empty() {
+                    report.push_str(&format!("```\n{}\n```\n\n", content));
+                } else {
+                    report.push_str("*[No content]*\n\n");
+                }
+                
+                message_num += 1;
             }
         }
         
+        // Footer
+        report.push_str("---\n\n");
+        report.push_str("*Generated by Agent Inspector*\n");
+        
         report
-    }
-}
+    }}
