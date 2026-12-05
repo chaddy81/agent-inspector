@@ -269,6 +269,108 @@ impl SimpleBrowser {
         report.push_str(&format!("- **User Messages:** {}\n", user_messages));
         report.push_str(&format!("- **Assistant Messages:** {}\n\n", assistant_messages));
         
+        // Analyze the session content
+        report.push_str("## Session Analysis\n\n");
+        
+        // Detect potential issues and concerns
+        let mut issues = Vec::new();
+        let mut warnings = Vec::new();
+        let mut insights = Vec::new();
+        
+        for message in &session.messages {
+            let content = &message.content;
+            let content_lower = content.to_lowercase();
+            
+            // Check for errors
+            if content_lower.contains("error") || content_lower.contains("failed") || content_lower.contains("exception") {
+                issues.push(format!("Error detected: {}", 
+                    content.chars().take(100).collect::<String>()));
+            }
+            
+            // Check for security concerns
+            if content_lower.contains("secret") || content_lower.contains("password") || 
+               content_lower.contains("api_key") || content_lower.contains("token") {
+                warnings.push("Potential security concern: sensitive data mentioned".to_string());
+            }
+            
+            // Check for permission issues
+            if content_lower.contains("permission denied") || content_lower.contains("access denied") {
+                issues.push("Permission issue detected".to_string());
+            }
+            
+            // Check for timeouts or hangs
+            if content_lower.contains("timeout") || content_lower.contains("timed out") {
+                warnings.push("Timeout detected - possible performance issue".to_string());
+            }
+            
+            // Check for destructive operations
+            if content_lower.contains("rm -rf") || content_lower.contains("delete") || 
+               content_lower.contains("drop table") || content_lower.contains("truncate") {
+                warnings.push("Destructive operation detected - review carefully".to_string());
+            }
+            
+            // Check for expensive operations
+            if content_lower.contains("npm install") || content_lower.contains("cargo build") ||
+               content_lower.contains("docker build") || content_lower.contains("compile") {
+                insights.push("Resource-intensive operation performed".to_string());
+            }
+            
+            // Check for test failures
+            if content_lower.contains("test failed") || content_lower.contains("tests failed") ||
+               content_lower.contains("assertion failed") {
+                issues.push("Test failure detected".to_string());
+            }
+            
+            // Check for linting/style issues
+            if content_lower.contains("lint") || content_lower.contains("warning:") ||
+               content_lower.contains("deprecated") {
+                insights.push("Code quality issues mentioned".to_string());
+            }
+            
+            // Check for git issues
+            if content_lower.contains("merge conflict") || content_lower.contains("conflict") {
+                issues.push("Git merge conflict detected".to_string());
+            }
+            
+            // Check for deployment issues
+            if content_lower.contains("deploy failed") || content_lower.contains("deployment failed") {
+                issues.push("Deployment failure detected".to_string());
+            }
+        }
+        
+        // Display issues
+        if !issues.is_empty() {
+            report.push_str("### ⚠️ Issues Detected\n\n");
+            for issue in &issues {
+                report.push_str(&format!("- {}\n", issue));
+            }
+            report.push_str("\n");
+        }
+        
+        // Display warnings
+        if !warnings.is_empty() {
+            report.push_str("### ⚡ Warnings\n\n");
+            for warning in &warnings {
+                report.push_str(&format!("- {}\n", warning));
+            }
+            report.push_str("\n");
+        }
+        
+        // Display insights
+        if !insights.is_empty() {
+            report.push_str("### 💡 Insights\n\n");
+            for insight in &insights {
+                report.push_str(&format!("- {}\n", insight));
+            }
+            report.push_str("\n");
+        }
+        
+        // If no issues found, say so
+        if issues.is_empty() && warnings.is_empty() {
+            report.push_str("### ✅ No Issues Detected\n\n");
+            report.push_str("This session completed without errors, warnings, or concerns.\n\n");
+        }
+        
         // Extract key information from messages
         report.push_str("## What This Session Was About\n\n");
         
