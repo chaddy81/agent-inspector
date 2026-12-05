@@ -1,5 +1,5 @@
-use crate::models::{Message, MessageRole, Session};
-use chrono::{DateTime, TimeZone, Utc};
+use crate::models::{MessageRole, Session};
+use chrono::DateTime;
 
 /// Render a timeline view of a session
 pub fn render_timeline(session: &Session) -> String {

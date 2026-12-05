@@ -13,7 +13,6 @@ mod export;
 mod batch;
 mod license;
 
-use models::Session;
 use storage::Storage;
 #[derive(Parser)]
 #[command(name = "agent-inspector")]
@@ -160,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         }
-        Commands::Search { query, agent, after, before } => {
+        Commands::Search { query, agent, after: _, before: _ } => {
             println!("Searching for: {}", query);
             let results = storage.search_messages(&query, agent.as_deref())?;
 
@@ -255,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Replaying session: {} at {}x speed", session_id, speed);
             // TODO: Implement replay
         }
-        Commands::Costs { group_by, export } => {
+        Commands::Costs { group_by, export: _ } => {
             println!("Analyzing costs by: {}", group_by);
             // TODO: Implement costs
         }
@@ -285,7 +284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        Commands::Analyze { directory, recommendations } => {
+        Commands::Analyze { directory, recommendations: _ } => {
             println!("Analyzing directory: {:?}", directory);
             // TODO: Implement analyze
         }

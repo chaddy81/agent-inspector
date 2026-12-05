@@ -1,5 +1,5 @@
 use crate::models::Session;
-use maud::{html,DOCTYPE,PreEscaped};
+use maud::{html,DOCTYPE};
 
 /// Export session to markdown format
 pub fn export_markdown(session: &Session) -> String {

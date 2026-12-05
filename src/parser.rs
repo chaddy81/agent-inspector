@@ -1,5 +1,5 @@
 use crate::models::{Message, MessageRole, ParseError, Session};
-use chrono::{DateTime, Utc};
+use chrono::DateTime;
 use serde_json::Value;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -16,7 +16,7 @@ pub fn parse_session(path: &Path) -> Result<Session, ParseError> {
     let mut messages = Vec::new();
     let mut started_at: i64 = i64::MAX;
     let mut ended_at: i64 = i64::MIN;
-    let mut total_cost = 0.0;
+    let total_cost = 0.0;
 
     for line in reader.lines() {
         let line = line.map_err(ParseError::IoError)?;
