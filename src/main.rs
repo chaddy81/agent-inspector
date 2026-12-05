@@ -102,6 +102,15 @@ enum Commands {
     },
     /// Show license status
     License,
+    /// List all projects with session counts
+    Projects,
+    /// Interactively select and view sessions
+    Select,
+    /// Scan only a specific project
+    ScanProject {
+        /// Project name or path
+        project: String,
+    },
     /// Generate a test license key (for development only)
     #[command(hide = true)]
     GenerateLicense,
@@ -322,6 +331,164 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     println!("Run 'agent-inspector activate <key>' to unlock premium features.");
                 }
             }
+        }
+        Commands::Projects => {
+            let sessions = storage.list_sessions()?;
+            
+            // Group by project (extract from source path)
+            let mut project_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            for session in &sessions {
+                // Extract project name from path like ~/.claude/projects/-Users-chadbartels-Development-gantry/
+                if let Some(project) = session.source.split("/.claude/projects/")
+                    .nth(1)
+                    .and_then(|s| s.split('/').next()) 
+                {
+                    *project_counts.entry(project.to_string()).or_insert(0) += 1;
+                }
+            }
+            
+            if project_counts.is_empty() {
+                println!("No projects found. Run 'agent-inspector scan <path>' first.");
+                return Ok(());
+            }
+            
+            println!("{:<60} {:>10}", "PROJECT", "SESSIONS");
+            println!("{}", "-".repeat(70));
+            
+            let mut projects: Vec<_> = project_counts.into_iter().collect();
+            projects.sort_by(|a, b| b.1.cmp(&a.1)); // Sort by count descending
+            
+            for (project, count) in &projects {
+                println!("{:<60} {:>10}", project, count);
+            }
+            
+            println!("\nTotal projects: {}", projects.len());
+            println!("Total sessions: {}", sessions.len());
+        }
+        Commands::Select => {
+            use console::Term;
+            
+            let term = Term::stdout();
+            let sessions = storage.list_sessions()?;
+            
+            if sessions.is_empty() {
+                println!("No sessions found. Run 'agent-inspector scan <path>' first.");
+                return Ok(());
+            }
+            
+            // Sort by date (most recent first)
+            let mut sorted_sessions = sessions;
+            sorted_sessions.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            
+            println!("\n=== SESSION SELECTOR ===\n");
+            println!("Found {} sessions. Showing most recent 20:\n", sorted_sessions.len());
+            
+            for (idx, session) in sorted_sessions.iter().take(20).enumerate() {
+                let started = chrono::DateTime::from_timestamp(session.started_at, 0)
+                    .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_else(|| "unknown".to_string());
+                
+                println!("{:2}. {} | {} | {} msgs | {}", 
+                    idx + 1,
+                    session.id,
+                    session.agent_type,
+                    session.message_count,
+                    started
+                );
+            }
+            
+            println!("\nEnter session number (1-20) or 'q' to quit: ");
+            
+            match term.read_key() {
+                Ok(key) => {
+                    let input = format!("{:?}", key);
+                    // Extract the character from debug format like Char('1') -> 1
+                    let input = if input.starts_with("Char('") && input.ends_with("')") {
+                        input[6..input.len()-2].to_string()
+                    } else {
+                        input
+                    };
+                    
+                    if input == "q" {
+                        println!("Cancelled.");
+                        return Ok(());
+                    }
+                    
+                    if let Ok(num) = input.parse::<usize>() {
+                        if num >= 1 && num <= 20 && num <= sorted_sessions.len() {
+                            let session_id = &sorted_sessions[num - 1].id;
+                            println!("\nSelected session: {}\n", session_id);
+                            
+                            // Show the session
+                            if let Some(session) = storage.get_session(session_id)? {
+                                println!("{}", timeline::render_timeline(&session));
+                            }
+                        } else {
+                            println!("Invalid selection.");
+                        }
+                    } else {
+                        println!("Invalid input.");
+                    }
+                }
+                Err(_) => {
+                    println!("Error reading input.");
+                }
+            }
+        }
+        Commands::ScanProject { project } => {
+            // Find the project directory
+            let claude_projects_dir = dirs::home_dir()
+                .ok_or("Could not find home directory")?
+                .join(".claude")
+                .join("projects");
+            
+            // Try to find matching project directory
+            let mut project_path = None;
+            if let Ok(entries) = std::fs::read_dir(&claude_projects_dir) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        let dir_name = path.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("");
+                        
+                        // Match by substring
+                        if dir_name.contains(&project) {
+                            project_path = Some(path);
+                            break;
+                        }
+                    }
+                }
+            }
+            
+            let project_path = match project_path {
+                Some(p) => p,
+                None => {
+                    eprintln!("Project not found: {}", project);
+                    eprintln!("Available projects:");
+                    if let Ok(entries) = std::fs::read_dir(&claude_projects_dir) {
+                        for entry in entries.filter_map(|e| e.ok()).take(10) {
+                            if entry.path().is_dir() {
+                                if let Some(name) = entry.path().file_name().and_then(|n| n.to_str()) {
+                                    eprintln!("  - {}", name);
+                                }
+                            }
+                        }
+                    }
+                    std::process::exit(1);
+                }
+            };
+            
+            println!("Scanning project: {:?}\n", project_path);
+            let sessions = parser::scan_directory(&project_path)?;
+            println!("Found {} sessions\n", sessions.len());
+            
+            for session in &sessions {
+                storage.store_session(session)?;
+                println!("✓ Stored: {} ({} messages)", session.id, session.message_count);
+            }
+            
+            println!("\nScan complete. {} sessions stored.", sessions.len());
         }
         Commands::GenerateLicense => {
             let key = license::generate_license();
