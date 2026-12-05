@@ -343,7 +343,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .nth(1)
                     .and_then(|s| s.split('/').next()) 
                 {
-                    *project_counts.entry(project.to_string()).or_insert(0) += 1;
+                    // Clean up the project name for display
+                    let clean_name = clean_project_name(project);
+                    *project_counts.entry(clean_name).or_insert(0) += 1;
                 }
             }
             
@@ -352,18 +354,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             
-            println!("{:<60} {:>10}", "PROJECT", "SESSIONS");
-            println!("{}", "-".repeat(70));
+            println!("\n╔═══════════════════════════════════════════════════════════════════╗");
+            println!("║                         PROJECT SUMMARY                           ║");
+            println!("╚═══════════════════════════════════════════════════════════════════╝\n");
             
             let mut projects: Vec<_> = project_counts.into_iter().collect();
             projects.sort_by(|a, b| b.1.cmp(&a.1)); // Sort by count descending
             
-            for (project, count) in &projects {
-                println!("{:<60} {:>10}", project, count);
+            // Show top 15 projects
+            for (project, count) in projects.iter().take(15) {
+                let bar_length = (*count as f64 / projects[0].1 as f64 * 30.0) as usize;
+                let bar = "█".repeat(bar_length);
+                println!("  {:<40} {:>3} sessions  {}", project, count, bar);
             }
             
-            println!("\nTotal projects: {}", projects.len());
-            println!("Total sessions: {}", sessions.len());
+            if projects.len() > 15 {
+                println!("\n  ... and {} more projects", projects.len() - 15);
+            }
+            
+            println!("\n───────────────────────────────────────────────────────────────────");
+            println!("  Total: {} projects, {} sessions", projects.len(), sessions.len());
+            println!("───────────────────────────────────────────────────────────────────\n");
         }
         Commands::Select => {
             use console::Term;
@@ -497,4 +508,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+/// Clean up project name for display
+fn clean_project_name(raw_name: &str) -> String {
+    // Remove leading hyphens and convert remaining hyphens to spaces for readability
+    // Example: "-Users-chadbartels-Development-gantry" -> "Users chadbartels Development gantry"
+    let cleaned = raw_name.trim_start_matches('-');
+    cleaned.replace('-', " ")
 }
