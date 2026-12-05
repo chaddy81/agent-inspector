@@ -12,7 +12,7 @@ mod costs;
 mod export;
 mod batch;
 mod license;
-
+mod tui;
 use storage::Storage;
 #[derive(Parser)]
 #[command(name = "agent-inspector")]
@@ -32,6 +32,8 @@ enum Commands {
     },
     /// List all stored sessions
     List,
+    /// Interactive session browser (TUI)
+    Browse,
     /// Search across session messages
     Search {
         /// Search query
@@ -167,6 +169,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     session.message_count
                 );
             }
+        }
+        Commands::Browse => {
+            let sessions = storage.list_sessions()?;
+            
+            if sessions.is_empty() {
+                println!("No sessions found. Run 'agent-inspector scan <path>' first.");
+                return Ok(());
+            }
+            
+            // Sort by date (most recent first)
+            let mut sorted_sessions = sessions;
+            sorted_sessions.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            
+            let mut browser = tui::SessionBrowser::new(sorted_sessions);
+            browser.run(&storage)?;
         }
         Commands::Search { query, agent, after: _, before: _ } => {
             println!("Searching for: {}", query);
